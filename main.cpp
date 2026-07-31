@@ -9,12 +9,15 @@
 #include <cryptopp/filters.h>
 #include <cryptopp/base64.h>
 #include <cryptopp/hex.h>
+#include <sys/ioctl.h>
 
 #include "login_db.h"
 #include "dotenv.h"
+#include "tabular.h"
 
 std::string decryptPassword(const std::string& encryptedBase64, const std::string& masterKeyHex);
 CryptoPP::SecByteBlock decodeHexKey(const std::string& hex);
+int getTerminalWidth();
 
 int main(int argc, char* argv[])
 {
@@ -43,45 +46,76 @@ int main(int argc, char* argv[])
 
         conn->setSchema(db_props.db_name);
 
-        std::string phrase;
+        bool continue_search = true;
 
-        std::cout << "> ";
-        std::cin >> phrase;
-        std::cout << std::endl;
-
-        std::string created_stmt = "SELECT us.imie, "
-                                   "       us.nazwisko, "
-                                   "       ua.login, "
-                                   "       ua.haslo, "
-                                   "       ua.opis "
-                                   "FROM useraccounts AS ua "
-                                   "LEFT JOIN users AS us ON ua.user_id = us.id";
-
-        created_stmt += " WHERE us.imie LIKE ? "
-                        " OR us.nazwisko LIKE ? "
-                        " OR ua.login LIKE ? "
-                        " OR ua.opis LIKE ?";
-
-        std::unique_ptr<sql::PreparedStatement> pstmt(conn->prepareStatement(created_stmt));
-
-        std::string search = "%" + phrase + "%";
-
-        pstmt->setString(1, search);
-        pstmt->setString(2, search);
-        pstmt->setString(3, search);
-        pstmt->setString(4, search);
-
-        std::unique_ptr<sql::ResultSet> res(pstmt->executeQuery());
-
-        while (res->next())
+        while (continue_search)
         {
-            std::cout << res->getString("imie").c_str() << " | " << res->getString("nazwisko").c_str() << " | "
-                      << res->getString("login").c_str() << " | "
-                      << decryptPassword(res->getString("haslo").c_str(), master_key) << " | "
-                      << res->getString("opis").c_str() << std::endl;
+            std::string phrase;
+
+            std::cout << "> ";
+            std::cin >> phrase;
+            std::cout << std::endl;
+
+            if (phrase == "\\q")
+            {
+                continue_search = false;
+                break;
+            }
+
+            std::string created_stmt = "SELECT us.imie, "
+                                       "       us.nazwisko, "
+                                       "       ua.login, "
+                                       "       ua.haslo, "
+                                       "       ua.opis, "
+                                       "       p.nazwa AS platform "
+                                       "FROM useraccounts AS ua "
+                                       "LEFT JOIN users AS us ON ua.user_id = us.id "
+                                       "JOIN platforms AS p ON ua.platform_id = p.id";
+
+            created_stmt += " WHERE us.imie LIKE ? "
+                            " OR us.nazwisko LIKE ? "
+                            " OR ua.login LIKE ? "
+                            " OR ua.opis LIKE ? "
+                            " OR p.nazwa LIKE ?";
+
+            std::unique_ptr<sql::PreparedStatement> pstmt(conn->prepareStatement(created_stmt));
+
+            std::string search = "%" + phrase + "%";
+
+            pstmt->setString(1, search);
+            pstmt->setString(2, search);
+            pstmt->setString(3, search);
+            pstmt->setString(4, search);
+            pstmt->setString(5, search);
+
+            std::unique_ptr<sql::ResultSet> res(pstmt->executeQuery());
+
+            tabular::Table table;
+            table.config().width(getTerminalWidth());
+            table.addRow({"Imię", "Nazwisko", "Login", "Hasło", "Opis", "Platforma"});
+
+            while (res->next())
+            {
+                table.addRow({std::string(res->getString("imie")),
+                              std::string(res->getString("nazwisko")),
+                              std::string(res->getString("login")),
+                              decryptPassword(std::string(res->getString("haslo")), master_key),
+                              std::string(res->getString("opis")),
+                              std::string(res->getString("platform"))});
+            }
+
+            //     std::cout << ((res->getString("imie").empty() ? "NULL" : (res->getString("imie").c_str()))) << " | "
+            //               << ((res->getString("nazwisko").empty() ? "NULL" : (res->getString("nazwisko").c_str())))
+            //               << " | " << res->getString("login").c_str() << " | "
+            //               << decryptPassword(res->getString("haslo").c_str(), master_key) << " | "
+            //               << res->getString("opis").c_str() << " | " << res->getString("platform").c_str() <<
+            //               std::endl;
+
+            tabular::render(table.str() + "\n", stdout);
+
+            std::cout << std::endl;
         }
     }
-
     catch (sql::SQLException& e)
     {
         std::cerr << "Error: " << e.what() << std::endl;
@@ -120,4 +154,11 @@ std::string decryptPassword(const std::string& encryptedBase64, const std::strin
     filter.MessageEnd();
 
     return recovered;
+}
+
+int getTerminalWidth()
+{
+    struct winsize w;
+    ioctl(STDOUT_FILENO, TIOCGWINSZ, &w);
+    return w.ws_col;
 }
