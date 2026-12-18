@@ -33,9 +33,9 @@ int getTerminalWidth();
 void waitForEnter();
 std::optional<std::string> getOptInput(const std::string& prompt);
 std::string getReqInput(const std::string& prompt);
-void showAllPaswords(std::unique_ptr<sql::Connection>& conn, std::string& master_key);
 void showPasswordsWithSearch(std::unique_ptr<sql::Connection>& conn, std::string& master_key);
 void listAllUsers(std::unique_ptr<sql::Connection>& conn, std::string& master_key);
+void listAllPasswords(std::unique_ptr<sql::Connection>& conn, std::string& master_key);
 void listUsersWithSearch(std::unique_ptr<sql::Connection>& conn, std::string& master_key);
 void addUser(std::unique_ptr<sql::Connection>& conn, std::string& master_key);
 void addUserAccount(std::unique_ptr<sql::Connection>& conn, std::string& master_key);
@@ -219,41 +219,6 @@ int getTerminalWidth()
     return w.ws_col;
 }
 
-void showAllPaswords(std::unique_ptr<sql::Connection>& conn, std::string& master_key)
-{
-    std::string created_stmt = "SELECT ua.id, "
-                               "       us.imie, "
-                               "       us.nazwisko, "
-                               "       ua.login, "
-                               "       ua.haslo, "
-                               "       ua.opis, "
-                               "       p.nazwa AS platform "
-                               "FROM useraccounts AS ua "
-                               "LEFT JOIN users AS us ON ua.user_id = us.id "
-                               "JOIN platforms AS p ON ua.platform_id = p.id";
-
-    std::unique_ptr<sql::PreparedStatement> pstmt(conn->prepareStatement(created_stmt));
-
-    std::unique_ptr<sql::ResultSet> res(pstmt->executeQuery());
-
-    tabular::Table table;
-    table.config().width(getTerminalWidth());
-    table.addRow({"ID", "Imię", "Nazwisko", "Login", "Hasło", "Opis", "Platforma"});
-
-    while (res->next())
-    {
-        table.addRow({std::to_string(res->getInt("id")),
-                      std::string(res->getString("imie")),
-                      std::string(res->getString("nazwisko")),
-                      std::string(res->getString("login")),
-                      decryptPassword(std::string(res->getString("haslo")), master_key),
-                      std::string(res->getString("opis")),
-                      std::string(res->getString("platform"))});
-    }
-
-    tabular::render(table.str() + "\n", stdout);
-}
-
 void showPasswordsWithSearch(std::unique_ptr<sql::Connection>& conn, std::string& master_key)
 {
     std::string phrase;
@@ -346,6 +311,41 @@ void listAllUsers(std::unique_ptr<sql::Connection>& conn, std::string& master_ke
     tabular::render(table.str() + "\n", stdout);
 
     std::cout << std::endl;
+}
+
+void listAllPasswords(std::unique_ptr<sql::Connection>& conn, std::string& master_key)
+{
+    std::string created_stmt = "SELECT ua.id, "
+                               "       us.imie, "
+                               "       us.nazwisko, "
+                               "       ua.login, "
+                               "       ua.haslo, "
+                               "       ua.opis, "
+                               "       p.nazwa AS platform "
+                               "FROM useraccounts AS ua "
+                               "LEFT JOIN users AS us ON ua.user_id = us.id "
+                               "JOIN platforms AS p ON ua.platform_id = p.id";
+
+    std::unique_ptr<sql::PreparedStatement> pstmt(conn->prepareStatement(created_stmt));
+
+    std::unique_ptr<sql::ResultSet> res(pstmt->executeQuery());
+
+    tabular::Table table;
+    table.config().width(getTerminalWidth());
+    table.addRow({"ID", "Imię", "Nazwisko", "Login", "Hasło", "Opis", "Platforma"});
+
+    while (res->next())
+    {
+        table.addRow({std::to_string(res->getInt("id")),
+                      std::string(res->getString("imie")),
+                      std::string(res->getString("nazwisko")),
+                      std::string(res->getString("login")),
+                      decryptPassword(std::string(res->getString("haslo")), master_key),
+                      std::string(res->getString("opis")),
+                      std::string(res->getString("platform"))});
+    }
+
+    tabular::render(table.str() + "\n", stdout);
 }
 
 void listUsersWithSearch(std::unique_ptr<sql::Connection>& conn, std::string& master_key)
@@ -602,8 +602,8 @@ void listMenu(std::unique_ptr<sql::Connection>& conn, std::string& master_key)
     system("clear");
 
     std::cout << "List Menu:\n";
+    std::cout << "2. List All Passwords\n";
     std::cout << "1. List All Users\n";
-    std::cout << "2. List Users with Search\n";
     std::cout << "3. Back to Main Menu\n";
     std::cout << "> ";
 
@@ -613,10 +613,10 @@ void listMenu(std::unique_ptr<sql::Connection>& conn, std::string& master_key)
     switch (choice[0])
     {
         case '1':
-            listAllUsers(conn, master_key);
+            listAllPasswords(conn, master_key);
             break;
         case '2':
-            listUsersWithSearch(conn, master_key);
+            listAllUsers(conn, master_key);
             break;
         case '3':
             return;
