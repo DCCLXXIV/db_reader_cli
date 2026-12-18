@@ -83,6 +83,8 @@ int main(int argc, char* argv[])
         std::cerr << "Error: " << e.what() << std::endl;
     }
 
+    waitForEnter();
+
     system("clear");
     std::cout << "Bye!" << std::endl;
 
@@ -471,7 +473,7 @@ void addUserAccount(std::unique_ptr<sql::Connection>& conn, std::string& master_
                   << users_res->getString("nazwisko") << "\n";
     }
 
-    user_id = getReqInput("user_id");
+    user_id = getOptInput("user_id").value_or("");
 
     std::unique_ptr<sql::PreparedStatement> platforms_stmt(conn->prepareStatement(platforms_query));
     std::unique_ptr<sql::ResultSet> platforms_res(platforms_stmt->executeQuery());
@@ -507,7 +509,11 @@ void addUserAccount(std::unique_ptr<sql::Connection>& conn, std::string& master_
 
         std::unique_ptr<sql::PreparedStatement> insert_stmt(conn->prepareStatement(insert_query));
 
-        insert_stmt->setInt(1, std::stoi(user_id));
+        if (user_id.empty())
+            insert_stmt->setNull(1, sql::DataType::INTEGER);
+        else
+            insert_stmt->setInt(1, std::stoi(user_id));
+
         insert_stmt->setInt(2, std::stoi(platform_id));
         insert_stmt->setString(3, login);
         insert_stmt->setString(4, opis);
